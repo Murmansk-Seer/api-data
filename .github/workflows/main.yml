@@ -46,7 +46,7 @@ jobs:
             SOLARIS_DATA_SOURCE: https://github.com/Murmansk-Seer/config-sources.git
             SOLARIS_PATCH_SOURCE: https://github.com/Murmansk-Seer/patch-sources.git
             BASE_OUTPUT_DIR: data
-            SEERAPI_TOOLING_REVISION: dbc772415a8262cb50a05ae508012e47f1a93fa6
+            SEERAPI_TOOLING_REVISION: c491094066e4f42a1e281586f20e8d0305187d53
             HAS_BLOB_CONFIG: ${{ secrets.BLOB_TOKEN != '' && secrets.BLOB_PROJECT_ID != '' && secrets.BLOB_STORE_NAME != '' }}
 
         steps:
@@ -109,6 +109,10 @@ jobs:
                   uv pip install --system \
                     "seerapi-models @ git+https://github.com/Murmansk-Seer/seerapi.git@${SEERAPI_TOOLING_REVISION}#subdirectory=packages/seerapi-models" \
                     "seerapi-solaris @ git+https://github.com/Murmansk-Seer/seerapi.git@${SEERAPI_TOOLING_REVISION}#subdirectory=packages/solaris"
+
+            - name: Verify source contract with pinned producer
+              if: steps.source_check.outputs.skip != 'true'
+              run: python3 -m unittest discover -s tests -p test_source_contract.py -v
 
             - name: Setup tmate session
               if: ${{ steps.source_check.outputs.skip != 'true' && github.event_name == 'workflow_dispatch' && inputs.debug_enabled }}
