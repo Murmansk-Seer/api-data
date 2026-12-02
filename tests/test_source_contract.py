@@ -1,10 +1,12 @@
 import hashlib
+import importlib.util
 import json
 from contextlib import closing
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from scripts.verify_source_contract import (
     validate_source_sets, validate_source_references, validate_reference_preservation,
@@ -13,6 +15,13 @@ from scripts.verify_source_contract import (
 
 
 class SourceContract(unittest.TestCase):
+    def setUp(self):
+        # Synthetic dangling-reference tests have no reviewed source catalog.
+        # Real reviewed-source acceptance is tested separately below.
+        registry = patch('scripts.verify_source_contract._apply_reviewed', side_effect=lambda source, filename, document: document)
+        registry.start()
+        self.addCleanup(registry.stop)
+
     def test_reference_cleanup_preserves_other_resources_and_rejects_traversal(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -110,7 +119,6 @@ class SourceContract(unittest.TestCase):
                 db.commit()
                 with self.assertRaisesRegex(ValueError, 'skill source ID mismatch'):
                     validate_source_sets(database, root)
-
     def test_unrelated_dangling_fk_still_blocks_publication(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -186,4 +194,36 @@ class SourceContract(unittest.TestCase):
                 db.execute('DELETE FROM pet_encyclopedia_entry')
                 db.commit()
                 with self.assertRaisesRegex(ValueError, 'encyclopedia IDs'):
+                    validate_source_sets(database, root)
+
+
+@unittest.skipUnless(importlib.util.find_spec('solaris'), 'requires pinned Solaris; rerun after installation')
+class ReviewedSourceContract(unittest.TestCase):
+    def test_reviewed_records_are_required_but_unregistered_extras_still_fail(self):
+        from solaris.analyze.source_supplements import reviewed_pet_supplements
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixtures = SourceContract()
+            fixtures.source(root, references=True)
+            database = root / 'db.sqlite'
+            with closing(fixtures.database(database)) as db:
+                for move in reviewed_pet_supplements()[0]['moves']:
+                    db.execute('INSERT INTO skill VALUES(?)', (move['ID'],))
+                db.execute('INSERT INTO pet VALUES(4543)')
+                db.execute('INSERT INTO pet_encyclopedia_entry VALUES(4543)')
+                db.execute('INSERT INTO petsoulmarklink VALUES(4543,1753)')
+                db.executemany('INSERT INTO petglossaryentrylink VALUES(?,117)', [(4542,), (4543,)])
+                db.commit()
+                validate_source_sets(database, root)
+                raw = json.loads((root / 'unity/monsters.json').read_text())
+                self.assertEqual(raw['monsters']['monster'], [{'id': 4542}])
+                db.execute('INSERT INTO pet VALUES(999999)')
+                db.commit()
+                with self.assertRaisesRegex(ValueError, 'pet IDs'):
+                    validate_source_sets(database, root)
+                db.execute('DELETE FROM pet WHERE id=999999')
+                db.execute('DELETE FROM skill WHERE id=36798')
+                db.commit()
+                with self.assertRaisesRegex(ValueError, '36798'):
                     validate_source_sets(database, root)

@@ -11,18 +11,29 @@ import re
 import shutil
 import xml.etree.ElementTree as ET
 
+def _apply_reviewed(source, filename, document):
+    # Import only at the production boundary; pre-install pipeline tests use fixtures.
+    from solaris.analyze.source_supplements import apply_reviewed_pet_supplements
+    return apply_reviewed_pet_supplements(source, filename, document)
+
 
 # These complete scopes belong exclusively to the standard Somua producer.
 SOMUA_OUTPUT_SCOPES = ('somua_model', 'somua_gene', 'somua_basic_attribute', 'somua_entry', 'somua_filter', 'somua_status_effect', 'somua_weapon', 'somua_achievement', 'somua_dispatch', 'somua_house', 'somua_keeper', 'somua_ranking', 'somua_shop', 'somua_task', 'somua_tutorial', 'dango', 'dango_action', 'dango_gene', 'dango_gold', 'dango_guide', 'dango_house', 'dango_level', 'dango_shop', 'dango_slot', 'dango_story', 'dango_task', 'dango_chess', 'dango_chess_stage')
 
+def _book_ids(source):
+    book = ET.parse(Path(source) / 'flash/config.xml.PetBookXMLInfo.xml')
+    rows = [dict(row.attrib, ID=int(row.attrib['ID'])) for row in book.getroot().findall('Monster')]
+    document = _apply_reviewed('flash', 'config.xml.PetBookXMLInfo.xml', {'root': {'Monster': rows}})
+    return {row['ID'] for row in document['root']['Monster']}
+
+
 def validate_source_references(source):
     root = Path(source) / 'unity'
     def load(name):
-        return json.loads((root / name).read_text(encoding='utf8'))
+        return _apply_reviewed('unity', name, json.loads((root / name).read_text(encoding='utf8')))
     # Match Solaris: ordinary range plus explicitly documented official forms.
     available = {row['id'] for row in load('monsters.json')['monsters']['monster']}
-    book = ET.parse(Path(source) / 'flash/config.xml.PetBookXMLInfo.xml')
-    encyclopedia = {int(row.attrib['ID']) for row in book.getroot().findall('Monster')}
+    encyclopedia = _book_ids(source)
     if not encyclopedia:
         raise ValueError('Official encyclopedia has no entries')
     missing_books = encyclopedia - available
@@ -105,20 +116,20 @@ def validate_source_sets(database, source):
             ('factor', 'fragment.json', ('root', 'fragment')),
         ):
             rows = json.loads((Path(source) / 'unity' / filename).read_text(encoding='utf8'))
+            rows = _apply_reviewed('unity', filename, rows)
             for key in keys:
                 rows = rows[key]
             expected = {row['id'] for row in rows}
             actual = {row[0] for row in db.execute(f'SELECT id FROM {table}')}
             if not expected or expected != actual:
                 raise ValueError(f'{table} source ID mismatch: missing={sorted(expected-actual)[:20]}, extra={sorted(actual-expected)[:20]}')
-            print(f'{table}: {len(actual)} IDs exactly match official source')
+            print(f'{table}: {len(actual)} IDs exactly match verified source (current official + reviewed supplements)')
         errors = db.execute('PRAGMA foreign_key_check').fetchall()
         if errors:
             groups = Counter((row[0], row[2]) for row in errors)
             raise ValueError(f'Foreign key violations: total={len(errors)}, groups={dict(groups)!r}, first={errors[:20]!r}')
         validate_reference_preservation(db, source)
-        book = ET.parse(Path(source) / 'flash/config.xml.PetBookXMLInfo.xml')
-        expected_books = {int(row.attrib['ID']) for row in book.getroot().findall('Monster')}
+        expected_books = _book_ids(source)
         actual_books = {row[0] for row in db.execute('SELECT id FROM pet_encyclopedia_entry')}
         if actual_books != expected_books:
             raise ValueError('Generated encyclopedia IDs differ from official source')
