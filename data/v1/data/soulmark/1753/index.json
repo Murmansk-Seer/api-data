@@ -6,7 +6,12 @@
   "pve_effective": false,
   "intensified": false,
   "is_adv": false,
-  "pet": [],
+  "pet": [
+    {
+      "id": 4543,
+      "url": "https://api.seerapi.com/v1/pet/4543"
+    }
+  ],
   "effect": {
     "effect_args": [
       3,
@@ -36,5 +41,5 @@
   "intensified_to": null,
   "from": null,
   "advance": null,
-  "hash": "70684530"
+  "hash": "74c4a7e9"
 }

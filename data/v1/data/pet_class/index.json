@@ -1,5 +1,5 @@
 {
-  "count": 3620,
+  "count": 3621,
   "next": null,
   "previous": null,
   "first": null,
@@ -18104,7 +18104,12 @@
       "id": 3780,
       "url": "https://api.seerapi.com/v1/pet_class/3780",
       "name": null
+    },
+    {
+      "id": 3205,
+      "url": "https://api.seerapi.com/v1/pet_class/3205",
+      "name": null
     }
   ],
-  "hash": "53770356"
+  "hash": "76a4310a"
 }

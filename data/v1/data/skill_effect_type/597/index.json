@@ -818,6 +818,10 @@
     {
       "id": 37985,
       "url": "https://api.seerapi.com/v1/skill/37985"
+    },
+    {
+      "id": 28412,
+      "url": "https://api.seerapi.com/v1/skill/28412"
     }
   ],
   "tag": [
@@ -826,5 +830,5 @@
       "url": "https://api.seerapi.com/v1/skill_effect_type_tag/35850"
     }
   ],
-  "hash": "d1ccfbb1"
+  "hash": "68dcdcc8"
 }

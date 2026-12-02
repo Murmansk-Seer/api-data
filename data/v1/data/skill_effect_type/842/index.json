@@ -194,6 +194,10 @@
     {
       "id": 38571,
       "url": "https://api.seerapi.com/v1/skill/38571"
+    },
+    {
+      "id": 36798,
+      "url": "https://api.seerapi.com/v1/skill/36798"
     }
   ],
   "tag": [
@@ -202,5 +206,5 @@
       "url": "https://api.seerapi.com/v1/skill_effect_type_tag/18673"
     }
   ],
-  "hash": "ab5c45e1"
+  "hash": "3ff47c"
 }

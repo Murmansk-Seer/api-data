@@ -1,5 +1,5 @@
 {
-  "count": 4940,
+  "count": 4941,
   "next": null,
   "previous": null,
   "first": null,
@@ -24704,7 +24704,12 @@
       "id": 13311,
       "url": "https://api.seerapi.com/v1/pet_encyclopedia_entry/13311",
       "name": "圣光灵神SP"
+    },
+    {
+      "id": 4543,
+      "url": "https://api.seerapi.com/v1/pet_encyclopedia_entry/4543",
+      "name": "九青"
     }
   ],
-  "hash": "6d0f7729"
+  "hash": "e8b9225f"
 }

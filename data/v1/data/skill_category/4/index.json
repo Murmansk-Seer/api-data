@@ -38045,7 +38045,15 @@
     {
       "id": 49999,
       "url": "https://api.seerapi.com/v1/skill/49999"
+    },
+    {
+      "id": 28411,
+      "url": "https://api.seerapi.com/v1/skill/28411"
+    },
+    {
+      "id": 28412,
+      "url": "https://api.seerapi.com/v1/skill/28412"
     }
   ],
-  "hash": "79b6ec11"
+  "hash": "ad9eb5e3"
 }

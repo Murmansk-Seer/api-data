@@ -366,8 +366,12 @@
     {
       "id": 38664,
       "url": "https://api.seerapi.com/v1/skill/38664"
+    },
+    {
+      "id": 36801,
+      "url": "https://api.seerapi.com/v1/skill/36801"
     }
   ],
   "tag": [],
-  "hash": "d0199a9d"
+  "hash": "6255b48e"
 }

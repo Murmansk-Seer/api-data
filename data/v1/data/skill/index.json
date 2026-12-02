@@ -1,5 +1,5 @@
 {
-  "count": 27468,
+  "count": 27475,
   "next": null,
   "previous": null,
   "first": null,
@@ -137344,7 +137344,42 @@
       "id": 49999,
       "url": "https://api.seerapi.com/v1/skill/49999",
       "name": "暗龙咆哮"
+    },
+    {
+      "id": 36798,
+      "url": "https://api.seerapi.com/v1/skill/36798",
+      "name": "生尘眷盼"
+    },
+    {
+      "id": 36799,
+      "url": "https://api.seerapi.com/v1/skill/36799",
+      "name": "永世相约"
+    },
+    {
+      "id": 28411,
+      "url": "https://api.seerapi.com/v1/skill/28411",
+      "name": "如日方升"
+    },
+    {
+      "id": 36800,
+      "url": "https://api.seerapi.com/v1/skill/36800",
+      "name": "圣钧无双陨"
+    },
+    {
+      "id": 28412,
+      "url": "https://api.seerapi.com/v1/skill/28412",
+      "name": "遂心快意"
+    },
+    {
+      "id": 36801,
+      "url": "https://api.seerapi.com/v1/skill/36801",
+      "name": "苍灵衔乐"
+    },
+    {
+      "id": 36802,
+      "url": "https://api.seerapi.com/v1/skill/36802",
+      "name": "清璨星辰落"
     }
   ],
-  "hash": "e1a2a46b"
+  "hash": "8b38ffe2"
 }
