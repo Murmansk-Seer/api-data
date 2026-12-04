@@ -19279,6 +19279,10 @@
           "url": "https://api.seerapi.com/v1/pet/4972"
         },
         {
+          "id": 4973,
+          "url": "https://api.seerapi.com/v1/pet/4973"
+        },
+        {
           "id": 4995,
           "url": "https://api.seerapi.com/v1/pet/4995"
         },
@@ -19300,5 +19304,5 @@
       "description": "无VIP加成"
     }
   },
-  "hash": "5ff11899"
+  "hash": "248cf362"
 }
