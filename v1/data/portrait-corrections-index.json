@@ -1,0 +1,13 @@
+{
+  "format": "seer-portrait-corrections-index",
+  "version": 1,
+  "publication": {
+    "database_sha256": "a0f8a16fa36929e76d1118833296806c050ac9a7856e7bacecf6585a207f9469",
+    "config_package_version": "20261204165006"
+  },
+  "manifest": {
+    "revision": "20261207-v1",
+    "sha256": "0b8a6eafe577866cf28549b59698c20c26330704a6927ba615c37d253dbb3ac4",
+    "url": "https://github.com/Murmansk-Seer/seerapi/releases/download/seerapi-data-v5/portrait-corrections-manifest.json"
+  }
+}
