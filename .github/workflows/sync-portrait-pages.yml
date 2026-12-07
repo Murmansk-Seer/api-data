@@ -1,0 +1,89 @@
+name: Sync Verified Portrait Index to Pages
+
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+    inputs:
+      force_deploy:
+        description: Deploy after verification even when the public bytes already match
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portrait-index-pages
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'Murmansk-Seer/api-data' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    outputs:
+      changed: ${{ steps.verify.outputs.changed }}
+      database_digest: ${{ steps.verify.outputs.database_digest }}
+      index_digest: ${{ steps.verify.outputs.index_digest }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FORCE_DEPLOY: ${{ inputs.force_deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/portrait-pages
+      - name: Verify the live source and stage only the index
+        id: verify
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/portraits"
+          site="$RUNNER_TEMP/portrait-site"
+          mkdir -p "$work"
+          python3 -m unittest discover -s tools/portrait-pages
+          gh api repos/Murmansk-Seer/seerapi/releases/tags/seerapi-data-v5 > "$work/release.json"
+          gh release download seerapi-data-v5 -R Murmansk-Seer/seerapi -D "$work" \
+            -p portrait-corrections-index.json -p portrait-corrections-manifest.json -p seerapi-v5-verified.sha256
+          python3 tools/portrait-pages/verify_portrait_pages.py "$work" "$site"
+          index='v1/data/portrait-corrections-index.json'
+          live="$(curl -sSL --retry 2 --max-time 20 -o "$work/live.json" -w '%{http_code}' \
+            "https://murmansk-seer.github.io/api-data/$index")"
+          [[ "$live" == 200 || "$live" == 404 ]]
+          if [[ "$live" == 200 && "$FORCE_DEPLOY" != true ]] && cmp -s "$work/live.json" "$site/$index"; then
+            echo 'Pages already serves the verified Release index.'
+            echo changed=false >> "$GITHUB_OUTPUT"
+          else
+            echo changed=true >> "$GITHUB_OUTPUT"
+            echo "database_digest=$(jq -er '.assets[]|select(.name=="seerapi-data.sqlite")|.digest' "$work/release.json")" >> "$GITHUB_OUTPUT"
+            echo "index_digest=$(jq -er '.assets[]|select(.name=="portrait-corrections-index.json")|.digest' "$work/release.json")" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-pages-artifact@v4
+        if: steps.verify.outputs.changed == 'true'
+        with:
+          path: ${{ runner.temp }}/portrait-site
+  deploy:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Refuse to deploy after a newer v5 publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DB_DIGEST: ${{ needs.prepare.outputs.database_digest }}
+          INDEX_DIGEST: ${{ needs.prepare.outputs.index_digest }}
+        run: |
+          set -euo pipefail
+          gh api repos/Murmansk-Seer/seerapi/releases/tags/seerapi-data-v5 > "$RUNNER_TEMP/release-at-deploy.json"
+          [[ "$(jq -er '.assets[]|select(.name=="seerapi-data.sqlite")|.digest' "$RUNNER_TEMP/release-at-deploy.json")" == "$DB_DIGEST" ]]
+          [[ "$(jq -er '.assets[]|select(.name=="portrait-corrections-index.json")|.digest' "$RUNNER_TEMP/release-at-deploy.json")" == "$INDEX_DIGEST" ]]
+      - name: Publish only the verified index
+        id: deployment
+        uses: actions/deploy-pages@v4
