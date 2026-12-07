@@ -26,6 +26,7 @@ jobs:
       changed: ${{ steps.verify.outputs.changed }}
       database_digest: ${{ steps.verify.outputs.database_digest }}
       index_digest: ${{ steps.verify.outputs.index_digest }}
+      unified_digest: ${{ steps.verify.outputs.unified_digest }}
     env:
       GH_TOKEN: ${{ github.token }}
       FORCE_DEPLOY: ${{ inputs.force_deploy }}
@@ -44,12 +45,28 @@ jobs:
           gh api repos/Murmansk-Seer/seerapi/releases/tags/seerapi-data-v5 > "$work/release.json"
           gh release download seerapi-data-v5 -R Murmansk-Seer/seerapi -D "$work" \
             -p portrait-corrections-index.json -p portrait-corrections-manifest.json -p seerapi-v5-verified.sha256
+          unified_digest="$(jq -r '.assets[]|select(.name=="seer-supplement-index.json")|.digest' "$work/release.json")"
+          if [[ -n "$unified_digest" ]]; then
+            gh release download seerapi-data-v5 -R Murmansk-Seer/seerapi -D "$work" \
+              -p seer-supplement-index.json -p jiuqing_supplement.json
+          fi
+          echo "unified_digest=$unified_digest" >> "$GITHUB_OUTPUT"
           python3 tools/portrait-pages/verify_portrait_pages.py "$work" "$site"
           index='v1/data/portrait-corrections-index.json'
           live="$(curl -sSL --retry 2 --max-time 20 -o "$work/live.json" -w '%{http_code}' \
             "https://murmansk-seer.github.io/api-data/$index")"
           [[ "$live" == 200 || "$live" == 404 ]]
-          if [[ "$live" == 200 && "$FORCE_DEPLOY" != true ]] && cmp -s "$work/live.json" "$site/$index"; then
+          unified_same=true
+          if [[ -n "$unified_digest" ]]; then
+            unified='v1/data/seer-supplement-index.json'
+            status="$(curl -sSL --retry 2 --max-time 20 -o "$work/live-unified.json" -w '%{http_code}' \
+              "https://murmansk-seer.github.io/api-data/$unified")"
+            [[ "$status" == 200 || "$status" == 404 ]]
+            if [[ "$status" != 200 ]] || ! cmp -s "$work/live-unified.json" "$site/$unified"; then
+              unified_same=false
+            fi
+          fi
+          if [[ "$live" == 200 && "$FORCE_DEPLOY" != true && "$unified_same" == true ]] && cmp -s "$work/live.json" "$site/$index"; then
             echo 'Pages already serves the verified Release index.'
             echo changed=false >> "$GITHUB_OUTPUT"
           else
@@ -79,11 +96,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DB_DIGEST: ${{ needs.prepare.outputs.database_digest }}
           INDEX_DIGEST: ${{ needs.prepare.outputs.index_digest }}
+          UNIFIED_DIGEST: ${{ needs.prepare.outputs.unified_digest }}
         run: |
           set -euo pipefail
           gh api repos/Murmansk-Seer/seerapi/releases/tags/seerapi-data-v5 > "$RUNNER_TEMP/release-at-deploy.json"
           [[ "$(jq -er '.assets[]|select(.name=="seerapi-data.sqlite")|.digest' "$RUNNER_TEMP/release-at-deploy.json")" == "$DB_DIGEST" ]]
           [[ "$(jq -er '.assets[]|select(.name=="portrait-corrections-index.json")|.digest' "$RUNNER_TEMP/release-at-deploy.json")" == "$INDEX_DIGEST" ]]
+          [[ "$(jq -r '.assets[]|select(.name=="seer-supplement-index.json")|.digest' "$RUNNER_TEMP/release-at-deploy.json")" == "$UNIFIED_DIGEST" ]]
       - name: Publish only the verified index
         id: deployment
         uses: actions/deploy-pages@v4
