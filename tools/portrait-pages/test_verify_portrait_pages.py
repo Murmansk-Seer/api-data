@@ -3,6 +3,11 @@
 import hashlib
 import json
 import unittest
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+import verify_portrait_pages as pages
 from typing import Any
 
 from verify_portrait_pages import INDEX, MANIFEST, RELEASE, verified_index
@@ -47,13 +52,13 @@ class PortraitPagesTest(unittest.TestCase):
         files = {
             INDEX: index,
             MANIFEST: manifest,
-            "seerapi-v5-verified.sha256": (
+            "seerapi-data-verified.sha256": (
                 f"{database_digest}  seerapi-data.sqlite\n".encode()
             ),
         }
         metadata = {
             "draft": False,
-            "tag_name": "seerapi-data-v5",
+            "tag_name": "seerapi-data-latest",
             "assets": [
                 {"name": name, "digest": f"sha256:{checksum}"}
                 for name, checksum in {
@@ -72,7 +77,7 @@ class PortraitPagesTest(unittest.TestCase):
     def test_stale_index_never_reaches_pages(self) -> None:
         release, files = self.fixture()
         release["assets"][-1]["digest"] = "sha256:" + "3" * 64
-        with self.assertRaisesRegex(ValueError, "current verified v5"):
+        with self.assertRaisesRegex(ValueError, "current verified"):
             verified_index(release, files)
 
     def test_replacement_mismatch_never_reaches_pages(self) -> None:
@@ -80,3 +85,60 @@ class PortraitPagesTest(unittest.TestCase):
         release["assets"][-2]["digest"] = "sha256:" + "3" * 64
         with self.assertRaisesRegex(ValueError, "replacement"):
             verified_index(release, files)
+
+
+class JointPublicationTest(PortraitPagesTest):
+    def prepare(self, root: Path) -> tuple[Path, Path]:
+        release, files = self.fixture()
+        supplement = json.dumps({"pet": {"id": 4543}}).encode()
+        legacy = json.loads(files[INDEX])
+        row = json.loads(files[MANIFEST])["corrections"][0]
+        unified = json.dumps({"format": "seer-supplement-index", "version": 1,
+            "publication": legacy["publication"], "items": [
+                {"pet_id": 4543, "kind": "pet_data", "revision": "v1",
+                 "url": f"{RELEASE}/{pages.PET_SUPPLEMENT}", "sha256": sha(supplement)},
+                {"pet_id": row["id"], "kind": "portrait", "display_id": row["id"],
+                 **legacy["manifest"]}]}).encode()
+        files[pages.UNIFIED_INDEX] = unified
+        files[pages.PET_SUPPLEMENT] = supplement
+        release["assets"].extend({"name": name, "digest": "sha256:" + sha(files[name])}
+                                 for name in (pages.UNIFIED_INDEX, pages.PET_SUPPLEMENT))
+        source, site = root / "source", root / "site"
+        source.mkdir()
+        for name, data in files.items():
+            (source / name).write_bytes(data)
+        (source / "release.json").write_text(json.dumps(release), encoding="utf-8")
+        return source, site
+
+    def run_stage(self, source: Path, site: Path) -> None:
+        with patch("sys.argv", ["verify", str(source), str(site)]):
+            pages.main()
+
+    def test_both_exact_indexes_stage_and_repeat(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source, site = self.prepare(Path(directory))
+            self.run_stage(source, site)
+            self.run_stage(source, site)
+            for name in (INDEX, pages.UNIFIED_INDEX):
+                self.assertEqual((site / "v1/data" / name).read_bytes(), (source / name).read_bytes())
+
+    def test_missing_shared_or_mixed_generation_fails_before_staging(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source, site = self.prepare(Path(directory))
+            shared_path = source / pages.UNIFIED_INDEX
+            original = shared_path.read_bytes()
+            shared_path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                self.run_stage(source, site)
+            self.assertFalse(site.exists())
+            data = json.loads(original)
+            data["publication"]["database_sha256"] = "3" * 64
+            changed = json.dumps(data).encode()
+            shared_path.write_bytes(changed)
+            release_path = source / "release.json"
+            release = json.loads(release_path.read_bytes())
+            next(a for a in release["assets"] if a["name"] == pages.UNIFIED_INDEX)["digest"] = "sha256:" + sha(changed)
+            release_path.write_text(json.dumps(release), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "generation"):
+                self.run_stage(source, site)
+            self.assertFalse(site.exists())

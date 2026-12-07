@@ -1,4 +1,4 @@
-"""Verify that Pages serves only the current, verified v5 portrait index."""
+"""Verify that Pages serves only the current, verified supplement indexes."""
 
 import argparse
 import hashlib
@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-RELEASE = "https://github.com/Murmansk-Seer/seerapi/releases/download/seerapi-data-v5"
+RELEASE = "https://github.com/Murmansk-Seer/seerapi/releases/download/seerapi-data-latest"
 INDEX = "portrait-corrections-index.json"
 UNIFIED_INDEX = "seer-supplement-index.json"
 PET_SUPPLEMENT = "jiuqing_supplement.json"
@@ -23,8 +23,8 @@ def require(condition: object, message: str) -> None:
 def verified_index(release: dict[str, Any], files: dict[str, bytes]) -> bytes:
     assets = {asset["name"]: asset["digest"] for asset in release["assets"]}
     require(
-        not release["draft"] and release["tag_name"] == "seerapi-data-v5",
-        "Not public v5",
+        not release["draft"] and release["tag_name"] == "seerapi-data-latest",
+        "Not the public current release",
     )
     for name, raw in files.items():
         require(
@@ -38,9 +38,9 @@ def verified_index(release: dict[str, Any], files: dict[str, bytes]) -> bytes:
         isinstance(database, str)
         and DIGEST.fullmatch(database) is not None
         and assets.get("seerapi-data.sqlite") == "sha256:" + database
-        and files["seerapi-v5-verified.sha256"].split()
+        and files["seerapi-data-verified.sha256"].split()
         == [database.encode("ascii"), b"seerapi-data.sqlite"],
-        "Portrait index does not describe the current verified v5 database",
+        "Portrait index does not describe the current verified database",
     )
     reference = index["manifest"]
     require(
@@ -78,53 +78,52 @@ def main() -> None:
     args = parser.parse_args()
     files = {
         name: (args.directory / name).read_bytes()
-        for name in (INDEX, MANIFEST, "seerapi-v5-verified.sha256")
+        for name in (INDEX, MANIFEST, "seerapi-data-verified.sha256")
     }
     release = json.loads((args.directory / "release.json").read_bytes())
     index = verified_index(release, files)
     route = args.site / "v1" / "data" / INDEX
+    raw = (args.directory / UNIFIED_INDEX).read_bytes()
+    supplement = (args.directory / PET_SUPPLEMENT).read_bytes()
+    assets = {asset["name"]: asset["digest"] for asset in release["assets"]}
+    for name, content in ((UNIFIED_INDEX, raw), (PET_SUPPLEMENT, supplement)):
+        require(
+            assets.get(name) == "sha256:" + hashlib.sha256(content).hexdigest(),
+            f"Release digest mismatch: {name}",
+        )
+    legacy = json.loads(index)
+    unified = json.loads(raw)
+    require(
+        unified["format"] == "seer-supplement-index"
+        and unified["version"] == 1
+        and unified["publication"] == legacy["publication"],
+        "Unified index is not bound to the verified generation",
+    )
+    expected = [
+        {
+            "pet_id": json.loads(supplement)["pet"]["id"],
+            "kind": "pet_data",
+            "revision": "v1",
+            "url": f"{RELEASE}/{PET_SUPPLEMENT}",
+            "sha256": hashlib.sha256(supplement).hexdigest(),
+        },
+        *(
+            {
+                "pet_id": row["id"],
+                "kind": "portrait",
+                "display_id": row["id"],
+                **legacy["manifest"],
+            }
+            for row in json.loads(files[MANIFEST])["corrections"]
+        ),
+    ]
+    require(
+        unified["items"] == expected,
+        "Unified references differ from verified assets",
+    )
     route.parent.mkdir(parents=True, exist_ok=True)
     route.write_bytes(index)
-    if (args.directory / UNIFIED_INDEX).exists():
-        raw = (args.directory / UNIFIED_INDEX).read_bytes()
-        supplement = (args.directory / PET_SUPPLEMENT).read_bytes()
-        assets = {asset["name"]: asset["digest"] for asset in release["assets"]}
-        for name, content in ((UNIFIED_INDEX, raw), (PET_SUPPLEMENT, supplement)):
-            require(
-                assets.get(name) == "sha256:" + hashlib.sha256(content).hexdigest(),
-                f"Release digest mismatch: {name}",
-            )
-        legacy = json.loads(index)
-        unified = json.loads(raw)
-        require(
-            unified["format"] == "seer-supplement-index"
-            and unified["version"] == 1
-            and unified["publication"] == legacy["publication"],
-            "Unified index is not bound to the verified v5 generation",
-        )
-        expected = [
-            {
-                "pet_id": json.loads(supplement)["pet"]["id"],
-                "kind": "pet_data",
-                "revision": "v1",
-                "url": f"{RELEASE}/{PET_SUPPLEMENT}",
-                "sha256": hashlib.sha256(supplement).hexdigest(),
-            },
-            *(
-                {
-                    "pet_id": row["id"],
-                    "kind": "portrait",
-                    "display_id": row["id"],
-                    **legacy["manifest"],
-                }
-                for row in json.loads(files[MANIFEST])["corrections"]
-            ),
-        ]
-        require(
-            unified["items"] == expected,
-            "Unified references differ from verified assets",
-        )
-        route.with_name(UNIFIED_INDEX).write_bytes(raw)
+    route.with_name(UNIFIED_INDEX).write_bytes(raw)
 
 
 if __name__ == "__main__":

@@ -27,6 +27,7 @@ jobs:
       database_digest: ${{ steps.verify.outputs.database_digest }}
       index_digest: ${{ steps.verify.outputs.index_digest }}
       unified_digest: ${{ steps.verify.outputs.unified_digest }}
+      asset_snapshot: ${{ steps.verify.outputs.asset_snapshot }}
     env:
       GH_TOKEN: ${{ github.token }}
       FORCE_DEPLOY: ${{ inputs.force_deploy }}
@@ -34,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: tools/portrait-pages
-      - name: Verify the live source and stage only the index
+      - name: Verify the current Release and stage both indexes
         id: verify
         run: |
           set -euo pipefail
@@ -42,14 +43,11 @@ jobs:
           site="$RUNNER_TEMP/portrait-site"
           mkdir -p "$work"
           python3 -m unittest discover -s tools/portrait-pages
-          gh api repos/Murmansk-Seer/seerapi/releases/tags/seerapi-data-v5 > "$work/release.json"
-          gh release download seerapi-data-v5 -R Murmansk-Seer/seerapi -D "$work" \
-            -p portrait-corrections-index.json -p portrait-corrections-manifest.json -p seerapi-v5-verified.sha256
-          unified_digest="$(jq -r '.assets[]|select(.name=="seer-supplement-index.json")|.digest' "$work/release.json")"
-          if [[ -n "$unified_digest" ]]; then
-            gh release download seerapi-data-v5 -R Murmansk-Seer/seerapi -D "$work" \
-              -p seer-supplement-index.json -p jiuqing_supplement.json
-          fi
+          gh api repos/Murmansk-Seer/seerapi/releases/tags/seerapi-data-latest > "$work/release.json"
+          gh release download seerapi-data-latest -R Murmansk-Seer/seerapi -D "$work" \
+            -p portrait-corrections-index.json -p portrait-corrections-manifest.json -p seerapi-data-verified.sha256 \
+            -p seer-supplement-index.json -p jiuqing_supplement.json
+          unified_digest="$(jq -er '.assets[]|select(.name=="seer-supplement-index.json")|.digest|select(test("^sha256:[a-f0-9]{64}$"))' "$work/release.json")"
           echo "unified_digest=$unified_digest" >> "$GITHUB_OUTPUT"
           python3 tools/portrait-pages/verify_portrait_pages.py "$work" "$site"
           index='v1/data/portrait-corrections-index.json'
@@ -57,20 +55,19 @@ jobs:
             "https://murmansk-seer.github.io/api-data/$index")"
           [[ "$live" == 200 || "$live" == 404 ]]
           unified_same=true
-          if [[ -n "$unified_digest" ]]; then
-            unified='v1/data/seer-supplement-index.json'
-            status="$(curl -sSL --retry 2 --max-time 20 -o "$work/live-unified.json" -w '%{http_code}' \
-              "https://murmansk-seer.github.io/api-data/$unified")"
-            [[ "$status" == 200 || "$status" == 404 ]]
-            if [[ "$status" != 200 ]] || ! cmp -s "$work/live-unified.json" "$site/$unified"; then
-              unified_same=false
-            fi
+          unified='v1/data/seer-supplement-index.json'
+          status="$(curl -sSL --retry 2 --max-time 20 -o "$work/live-unified.json" -w '%{http_code}' \
+            "https://murmansk-seer.github.io/api-data/$unified")"
+          [[ "$status" == 200 || "$status" == 404 ]]
+          if [[ "$status" != 200 ]] || ! cmp -s "$work/live-unified.json" "$site/$unified"; then
+            unified_same=false
           fi
           if [[ "$live" == 200 && "$FORCE_DEPLOY" != true && "$unified_same" == true ]] && cmp -s "$work/live.json" "$site/$index"; then
             echo 'Pages already serves the verified Release index.'
             echo changed=false >> "$GITHUB_OUTPUT"
           else
             echo changed=true >> "$GITHUB_OUTPUT"
+            echo "asset_snapshot=$(jq -c "[.assets[] | {name,digest}] | sort_by(.name)" "$work/release.json" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
             echo "database_digest=$(jq -er '.assets[]|select(.name=="seerapi-data.sqlite")|.digest' "$work/release.json")" >> "$GITHUB_OUTPUT"
             echo "index_digest=$(jq -er '.assets[]|select(.name=="portrait-corrections-index.json")|.digest' "$work/release.json")" >> "$GITHUB_OUTPUT"
           fi
@@ -91,18 +88,20 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Refuse to deploy after a newer v5 publication
+      - name: Refuse to deploy after a newer current publication
         env:
           GH_TOKEN: ${{ github.token }}
           DB_DIGEST: ${{ needs.prepare.outputs.database_digest }}
           INDEX_DIGEST: ${{ needs.prepare.outputs.index_digest }}
           UNIFIED_DIGEST: ${{ needs.prepare.outputs.unified_digest }}
+          ASSET_SNAPSHOT: ${{ needs.prepare.outputs.asset_snapshot }}
         run: |
           set -euo pipefail
-          gh api repos/Murmansk-Seer/seerapi/releases/tags/seerapi-data-v5 > "$RUNNER_TEMP/release-at-deploy.json"
+          gh api repos/Murmansk-Seer/seerapi/releases/tags/seerapi-data-latest > "$RUNNER_TEMP/release-at-deploy.json"
           [[ "$(jq -er '.assets[]|select(.name=="seerapi-data.sqlite")|.digest' "$RUNNER_TEMP/release-at-deploy.json")" == "$DB_DIGEST" ]]
           [[ "$(jq -er '.assets[]|select(.name=="portrait-corrections-index.json")|.digest' "$RUNNER_TEMP/release-at-deploy.json")" == "$INDEX_DIGEST" ]]
-          [[ "$(jq -r '.assets[]|select(.name=="seer-supplement-index.json")|.digest' "$RUNNER_TEMP/release-at-deploy.json")" == "$UNIFIED_DIGEST" ]]
-      - name: Publish only the verified index
+          [[ "$(jq -er '.assets[]|select(.name=="seer-supplement-index.json")|.digest' "$RUNNER_TEMP/release-at-deploy.json")" == "$UNIFIED_DIGEST" ]]
+          [[ "$(jq -c "[.assets[] | {name,digest}] | sort_by(.name)" "$RUNNER_TEMP/release-at-deploy.json" | sha256sum | cut -d' ' -f1)" == "$ASSET_SNAPSHOT" ]]
+      - name: Publish the verified indexes
         id: deployment
         uses: actions/deploy-pages@v4
