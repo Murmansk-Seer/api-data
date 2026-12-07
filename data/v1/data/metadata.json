@@ -2,11 +2,11 @@
   "api_url": "https://api.seerapi.com",
   "api_version": "v1",
   "generator_name": "solaris",
-  "generator_version": "106.12.2",
-  "generate_time": "2026-12-04T09:44:15.333095Z",
+  "generator_version": "106.12.4",
+  "generate_time": "2026-12-07T10:46:01.304770Z",
   "data_source": "https://github.com/Murmansk-Seer/config-sources.git",
-  "data_version": "20261204165006",
+  "data_version": "20261207161641",
   "patch_source": "https://github.com/Murmansk-Seer/patch-sources.git",
   "patch_version": "6faee7c650436eb2106414d211abf1d244986999",
-  "hash": "b91448d9"
+  "hash": "9fc6535e"
 }
