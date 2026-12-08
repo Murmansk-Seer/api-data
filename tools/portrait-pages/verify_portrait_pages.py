@@ -12,6 +12,8 @@ INDEX = "portrait-corrections-index.json"
 UNIFIED_INDEX = "seer-supplement-index.json"
 PET_SUPPLEMENT = "jiuqing_supplement.json"
 MANIFEST = "portrait-corrections-manifest.json"
+MAPPING_INDEX = "portrait-mapping-index.json"
+MAPPING = "portrait-mappings.json"
 DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
@@ -68,6 +70,24 @@ def verified_index(release: dict[str, Any], files: dict[str, bytes]) -> bytes:
             f"Published replacement missing or incorrect: {ident}",
         )
         seen.add(ident)
+    mapping_names = {MAPPING_INDEX, MAPPING}
+    declared = mapping_names.intersection(assets)
+    require(not declared or declared == mapping_names, "Incomplete mapping generation")
+    require(mapping_names.intersection(files) == declared, "Missing mapping generation bytes")
+    if declared:
+        mapping_index = json.loads(files[MAPPING_INDEX])
+        mapping = json.loads(files[MAPPING])
+        reference = mapping_index["mapping"]
+        require(
+            mapping_index["format"] == "seer-portrait-mapping-index"
+            and mapping_index["version"] == 1
+            and mapping_index["publication"] == index["publication"]
+            and reference["asset"] == MAPPING
+            and reference["sha256"] == hashlib.sha256(files[MAPPING]).hexdigest()
+            and type(reference["row_count"]) is int
+            and reference["row_count"] == len(mapping["rows"]),
+            "Mapping generation identity mismatch",
+        )
     return files[INDEX]
 
 
@@ -81,6 +101,9 @@ def main() -> None:
         for name in (INDEX, MANIFEST, "seerapi-data-verified.sha256")
     }
     release = json.loads((args.directory / "release.json").read_bytes())
+    declared = {asset["name"] for asset in release["assets"]} & {MAPPING_INDEX, MAPPING}
+    for name in declared:
+        files[name] = (args.directory / name).read_bytes()
     index = verified_index(release, files)
     route = args.site / "v1" / "data" / INDEX
     raw = (args.directory / UNIFIED_INDEX).read_bytes()
@@ -124,6 +147,9 @@ def main() -> None:
     route.parent.mkdir(parents=True, exist_ok=True)
     route.write_bytes(index)
     route.with_name(UNIFIED_INDEX).write_bytes(raw)
+    for name in (MAPPING_INDEX, MAPPING):
+        if name in files:
+            route.with_name(name).write_bytes(files[name])
 
 
 if __name__ == "__main__":
