@@ -25,7 +25,6 @@ jobs:
     outputs:
       changed: ${{ steps.verify.outputs.changed }}
       database_digest: ${{ steps.verify.outputs.database_digest }}
-      index_digest: ${{ steps.verify.outputs.index_digest }}
       unified_digest: ${{ steps.verify.outputs.unified_digest }}
       asset_snapshot: ${{ steps.verify.outputs.asset_snapshot }}
     env:
@@ -45,9 +44,8 @@ jobs:
           python3 -m unittest discover -s tools/portrait-pages
           gh api repos/Murmansk-Seer/seerapi/releases/tags/seerapi-data-latest > "$work/release.json"
           gh release download seerapi-data-latest -R Murmansk-Seer/seerapi -D "$work" \
-            -p portrait-corrections-index.json -p portrait-corrections-manifest.json -p seerapi-data-verified.sha256 \
-            -p seer-supplement-index.json -p jiuqing_supplement.json
-          for name in portrait-mapping-index.json portrait-mappings.json; do
+            -p seerapi-data-verified.sha256 -p seer-supplement-index.json -p jiuqing_supplement.json
+          for name in portrait-corrections-index.json portrait-corrections-manifest.json portrait-mapping-index.json portrait-mappings.json; do
             if jq -e --arg name "$name" 'any(.assets[]; .name == $name)' "$work/release.json" > /dev/null; then
               gh release download seerapi-data-latest -R Murmansk-Seer/seerapi -D "$work" -p "$name"
             fi
@@ -62,7 +60,11 @@ jobs:
               "https://murmansk-seer.github.io/api-data/$route")"
             [[ "$live" == 200 || "$live" == 404 ]]
             if [[ ! -f "$site/$route" ]]; then
-              [[ "$live" == 404 ]] || { echo "::error::Refusing to remove $route"; exit 1; }
+              if [[ "$live" == 200 ]]; then
+                [[ "$name" == portrait-corrections-index.json && -f "$site/v1/data/portrait-mapping-index.json" ]] \
+                  || { echo "::error::Refusing to remove $route"; exit 1; }
+                changed=true
+              fi
             elif [[ "$live" != 200 ]] || ! cmp -s "$work/live-$name" "$site/$route"; then
               changed=true
             fi
@@ -71,7 +73,6 @@ jobs:
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
           echo "asset_snapshot=$(jq -c '[.assets[] | {name,digest}] | sort_by(.name)' "$work/release.json" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "database_digest=$(jq -er '.assets[]|select(.name=="seerapi-data.sqlite")|.digest' "$work/release.json")" >> "$GITHUB_OUTPUT"
-          echo "index_digest=$(jq -er '.assets[]|select(.name=="portrait-corrections-index.json")|.digest' "$work/release.json")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v4
         if: steps.verify.outputs.changed == 'true'
         with:
@@ -93,14 +94,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DB_DIGEST: ${{ needs.prepare.outputs.database_digest }}
-          INDEX_DIGEST: ${{ needs.prepare.outputs.index_digest }}
           UNIFIED_DIGEST: ${{ needs.prepare.outputs.unified_digest }}
           ASSET_SNAPSHOT: ${{ needs.prepare.outputs.asset_snapshot }}
         run: |
           set -euo pipefail
           gh api repos/Murmansk-Seer/seerapi/releases/tags/seerapi-data-latest > "$RUNNER_TEMP/release-at-deploy.json"
           [[ "$(jq -er '.assets[]|select(.name=="seerapi-data.sqlite")|.digest' "$RUNNER_TEMP/release-at-deploy.json")" == "$DB_DIGEST" ]]
-          [[ "$(jq -er '.assets[]|select(.name=="portrait-corrections-index.json")|.digest' "$RUNNER_TEMP/release-at-deploy.json")" == "$INDEX_DIGEST" ]]
           [[ "$(jq -er '.assets[]|select(.name=="seer-supplement-index.json")|.digest' "$RUNNER_TEMP/release-at-deploy.json")" == "$UNIFIED_DIGEST" ]]
           [[ "$(jq -c "[.assets[] | {name,digest}] | sort_by(.name)" "$RUNNER_TEMP/release-at-deploy.json" | sha256sum | cut -d' ' -f1)" == "$ASSET_SNAPSHOT" ]]
       - name: Publish the verified indexes

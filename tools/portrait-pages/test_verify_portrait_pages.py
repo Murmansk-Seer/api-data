@@ -131,6 +131,34 @@ class JointPublicationTest(PortraitPagesTest):
             for name in (INDEX, pages.UNIFIED_INDEX, pages.MAPPING_INDEX, pages.MAPPING):
                 self.assertEqual((site / "v1/data" / name).read_bytes(), (source / name).read_bytes())
 
+    def test_mapping_only_replaces_legacy_route_and_keeps_jiuqing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source, site = self.prepare(Path(directory))
+            self.add_mapping(source)
+            index_path = source / pages.UNIFIED_INDEX
+            index = json.loads(index_path.read_bytes())
+            index["items"] = [item for item in index["items"] if item["kind"] == "pet_data"]
+            raw = json.dumps(index).encode()
+            index_path.write_bytes(raw)
+            release_path = source / "release.json"
+            release = json.loads(release_path.read_bytes())
+            legacy_assets = {INDEX, MANIFEST, "portrait-823.png"}
+            next(a for a in release["assets"] if a["name"] == pages.UNIFIED_INDEX)["digest"] = (
+                "sha256:" + sha(raw)
+            )
+            release["assets"] = [a for a in release["assets"] if a["name"] not in {INDEX, MANIFEST}]
+            release_path.write_text(json.dumps(release), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Legacy PNGs remain"):
+                self.run_stage(source, site)
+            self.assertFalse(site.exists())
+            release["assets"] = [a for a in release["assets"] if a["name"] not in legacy_assets]
+            release_path.write_text(json.dumps(release), encoding="utf-8")
+            self.run_stage(source, site)
+            self.assertEqual({path.name for path in (site / "v1/data").iterdir()},
+                             {pages.UNIFIED_INDEX, pages.MAPPING_INDEX, pages.MAPPING})
+            self.assertEqual(json.loads((site / "v1/data" / pages.UNIFIED_INDEX).read_bytes())
+                             ["items"][0]["pet_id"], 4543)
+
     def test_partial_mapping_generation_fails(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             source, site = self.prepare(Path(directory))
