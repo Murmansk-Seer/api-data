@@ -47,30 +47,31 @@ jobs:
           gh release download seerapi-data-latest -R Murmansk-Seer/seerapi -D "$work" \
             -p portrait-corrections-index.json -p portrait-corrections-manifest.json -p seerapi-data-verified.sha256 \
             -p seer-supplement-index.json -p jiuqing_supplement.json
+          for name in portrait-mapping-index.json portrait-mappings.json; do
+            if jq -e --arg name "$name" 'any(.assets[]; .name == $name)' "$work/release.json" > /dev/null; then
+              gh release download seerapi-data-latest -R Murmansk-Seer/seerapi -D "$work" -p "$name"
+            fi
+          done
           unified_digest="$(jq -er '.assets[]|select(.name=="seer-supplement-index.json")|.digest|select(test("^sha256:[a-f0-9]{64}$"))' "$work/release.json")"
           echo "unified_digest=$unified_digest" >> "$GITHUB_OUTPUT"
           python3 tools/portrait-pages/verify_portrait_pages.py "$work" "$site"
-          index='v1/data/portrait-corrections-index.json'
-          live="$(curl -sSL --retry 2 --max-time 20 -o "$work/live.json" -w '%{http_code}' \
-            "https://murmansk-seer.github.io/api-data/$index")"
-          [[ "$live" == 200 || "$live" == 404 ]]
-          unified_same=true
-          unified='v1/data/seer-supplement-index.json'
-          status="$(curl -sSL --retry 2 --max-time 20 -o "$work/live-unified.json" -w '%{http_code}' \
-            "https://murmansk-seer.github.io/api-data/$unified")"
-          [[ "$status" == 200 || "$status" == 404 ]]
-          if [[ "$status" != 200 ]] || ! cmp -s "$work/live-unified.json" "$site/$unified"; then
-            unified_same=false
-          fi
-          if [[ "$live" == 200 && "$FORCE_DEPLOY" != true && "$unified_same" == true ]] && cmp -s "$work/live.json" "$site/$index"; then
-            echo 'Pages already serves the verified Release index.'
-            echo changed=false >> "$GITHUB_OUTPUT"
-          else
-            echo changed=true >> "$GITHUB_OUTPUT"
-            echo "asset_snapshot=$(jq -c "[.assets[] | {name,digest}] | sort_by(.name)" "$work/release.json" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-            echo "database_digest=$(jq -er '.assets[]|select(.name=="seerapi-data.sqlite")|.digest' "$work/release.json")" >> "$GITHUB_OUTPUT"
-            echo "index_digest=$(jq -er '.assets[]|select(.name=="portrait-corrections-index.json")|.digest' "$work/release.json")" >> "$GITHUB_OUTPUT"
-          fi
+          changed=false
+          for name in portrait-corrections-index.json seer-supplement-index.json portrait-mapping-index.json portrait-mappings.json; do
+            route="v1/data/$name"
+            live="$(curl -sSL --retry 2 --max-time 20 -o "$work/live-$name" -w '%{http_code}' \
+              "https://murmansk-seer.github.io/api-data/$route")"
+            [[ "$live" == 200 || "$live" == 404 ]]
+            if [[ ! -f "$site/$route" ]]; then
+              [[ "$live" == 404 ]] || { echo "::error::Refusing to remove $route"; exit 1; }
+            elif [[ "$live" != 200 ]] || ! cmp -s "$work/live-$name" "$site/$route"; then
+              changed=true
+            fi
+          done
+          if [[ "$FORCE_DEPLOY" == true ]]; then changed=true; fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "asset_snapshot=$(jq -c '[.assets[] | {name,digest}] | sort_by(.name)' "$work/release.json" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "database_digest=$(jq -er '.assets[]|select(.name=="seerapi-data.sqlite")|.digest' "$work/release.json")" >> "$GITHUB_OUTPUT"
+          echo "index_digest=$(jq -er '.assets[]|select(.name=="portrait-corrections-index.json")|.digest' "$work/release.json")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v4
         if: steps.verify.outputs.changed == 'true'
         with:

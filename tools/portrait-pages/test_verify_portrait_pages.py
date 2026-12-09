@@ -110,6 +110,71 @@ class JointPublicationTest(PortraitPagesTest):
         (source / "release.json").write_text(json.dumps(release), encoding="utf-8")
         return source, site
 
+    def add_mapping(self, source: Path) -> None:
+        mapping = json.dumps({"rows": [{"display_id": 19}]}).encode()
+        publication = json.loads((source / INDEX).read_bytes())["publication"]
+        index = json.dumps({"format": "seer-portrait-mapping-index", "version": 1,
+            "publication": publication, "mapping": {"asset": pages.MAPPING,
+            "sha256": sha(mapping), "row_count": 1}}).encode()
+        release_path = source / "release.json"
+        release = json.loads(release_path.read_bytes())
+        for name, data in ((pages.MAPPING_INDEX, index), (pages.MAPPING, mapping)):
+            (source / name).write_bytes(data)
+            release["assets"].append({"name": name, "digest": "sha256:" + sha(data)})
+        release_path.write_text(json.dumps(release), encoding="utf-8")
+
+    def test_mapping_stages_with_both_existing_indexes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source, site = self.prepare(Path(directory))
+            self.add_mapping(source)
+            self.run_stage(source, site)
+            for name in (INDEX, pages.UNIFIED_INDEX, pages.MAPPING_INDEX, pages.MAPPING):
+                self.assertEqual((site / "v1/data" / name).read_bytes(), (source / name).read_bytes())
+
+    def test_partial_mapping_generation_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source, site = self.prepare(Path(directory))
+            self.add_mapping(source)
+            release_path = source / "release.json"
+            release = json.loads(release_path.read_bytes())
+            release["assets"] = [a for a in release["assets"] if a["name"] != pages.MAPPING]
+            release_path.write_text(json.dumps(release), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Incomplete mapping"):
+                self.run_stage(source, site)
+            self.assertFalse(site.exists())
+
+    def test_mixed_mapping_generation_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source, site = self.prepare(Path(directory))
+            self.add_mapping(source)
+            index_path = source / pages.MAPPING_INDEX
+            index = json.loads(index_path.read_bytes())
+            index["publication"]["database_sha256"] = "3" * 64
+            raw = json.dumps(index).encode()
+            index_path.write_bytes(raw)
+            release_path = source / "release.json"
+            release = json.loads(release_path.read_bytes())
+            next(a for a in release["assets"] if a["name"] == pages.MAPPING_INDEX)["digest"] = "sha256:" + sha(raw)
+            release_path.write_text(json.dumps(release), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Mapping generation"):
+                self.run_stage(source, site)
+            self.assertFalse(site.exists())
+
+    def test_mapping_digest_must_match_index(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source, site = self.prepare(Path(directory))
+            self.add_mapping(source)
+            path = source / pages.MAPPING
+            raw = path.read_bytes() + b" "
+            path.write_bytes(raw)
+            release_path = source / "release.json"
+            release = json.loads(release_path.read_bytes())
+            next(a for a in release["assets"] if a["name"] == pages.MAPPING)["digest"] = "sha256:" + sha(raw)
+            release_path.write_text(json.dumps(release), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Mapping generation"):
+                self.run_stage(source, site)
+            self.assertFalse(site.exists())
+
     def run_stage(self, source: Path, site: Path) -> None:
         with patch("sys.argv", ["verify", str(source), str(site)]):
             pages.main()
