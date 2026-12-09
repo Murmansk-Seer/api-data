@@ -71,7 +71,7 @@ def verified_index(release: dict[str, Any], files: dict[str, bytes]) -> bytes | 
             and reference["asset"] == MAPPING
             and reference["sha256"] == hashlib.sha256(files[MAPPING]).hexdigest()
             and type(reference["row_count"]) is int
-            and reference["row_count"] == len(mapping["rows"]) > 0,
+            and reference["row_count"] == len(mapping["rows"]) <= 1024,
             "Mapping generation identity mismatch",
         )
     return files.get(INDEX)
@@ -161,6 +161,16 @@ def main() -> None:
         unified["items"] == expected,
         "Unified references differ from verified assets",
     )
+    if "portrait_mapping" in unified:
+        require(MAPPING_INDEX in files, "Missing advertised mapping index")
+        mapping = json.loads(files[MAPPING_INDEX])["mapping"]
+        require(unified["portrait_mapping"] == {
+            "index_url": f"{RELEASE}/{MAPPING_INDEX}",
+            "rules_url": f"{RELEASE}/{MAPPING}",
+            "verified_url": f"{RELEASE}/{marker}",
+            "sha256": mapping["sha256"],
+            "row_count": mapping["row_count"],
+        }, "Portrait discovery differs from verified mapping assets")
     route.parent.mkdir(parents=True, exist_ok=True)
     if index is not None:
         route.write_bytes(index)
