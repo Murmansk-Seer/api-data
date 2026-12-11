@@ -1,1 +1,1 @@
-{"format":"sharded-v1","max_shard_bytes":1048576,"shard_count":1,"shards":{"0000":{"path":"id/shards/0000.json","count":3}},"resource_hash":"893fd910","by_id":{"0":"0000","1":"0000","2":"0000"},"hash":"f826f12c"}
+{"format":"sharded-v1","max_shard_bytes":1048576,"shard_count":1,"shards":{"0000":{"path":"id/shards/0000.json","count":3}},"resource_hash":"a82515f3","by_id":{"0":"0000","1":"0000","2":"0000"},"hash":"20c18e0c"}
